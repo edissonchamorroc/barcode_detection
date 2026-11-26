@@ -17,12 +17,14 @@ CHAR_YOLO_WEIGHTS = "runs/char_detector/best.pt"
 OUTPUT_DIR = "test_cascade_out"
 DEVICE = "cpu"  # Usamos CPU por ahora
 PROCESS_VIDEO = True
-VIDEO_PATH = "test/Video60cm.mp4"
+VIDEO_PATH = "test/Video50cmframes.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
-PROCESS_EVERY_N_FRAMES = 10
-MIN_DECODED_LENGTH = 8
+PROCESS_EVERY_N_FRAMES = 15
+MIN_DECODED_LENGTH = 7
+CROP_INDEX_OFFSET = 0  # Cambiar al siguiente índice libre para otra reproducción.
 LOGGER = logging.getLogger(__name__)
 
+_VIDEO_CROP_COUNTER = 0
 _DECODER_EXECUTOR = ThreadPoolExecutor(max_workers=1)
 _OCR_EXECUTOR = ThreadPoolExecutor(max_workers=1)
 
@@ -107,11 +109,15 @@ def _report_background_failure(future, task_name):
 
 
 def _is_valid_decoded_text(text):
-    return isinstance(text, str) and len(text.strip()) >= MIN_DECODED_LENGTH
+    if not isinstance(text, str):
+        return False
+
+    normalized_text = text.strip()
+    return len(normalized_text) >= MIN_DECODED_LENGTH
 
 
-def _decode_crop_race(crop, decoder, ocr_fallback, index):
-    if decoder.detectar_color_codigo(crop) == "Verde":
+def _decode_crop_race(crop, decoder, ocr_fallback, index, color):
+    if color == "Verde":
         decoder_future = _DECODER_EXECUTOR.submit(decoder.decode, crop, i=index)
         hits, _ = decoder_future.result()
         for hit in hits:
@@ -150,6 +156,18 @@ def _decode_crop_race(crop, decoder, ocr_fallback, index):
                 )
 
 
+def _save_video_crop(crop):
+    global _VIDEO_CROP_COUNTER
+
+    output_dir = Path(OUTPUT_DIR)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    crop_index = CROP_INDEX_OFFSET + _VIDEO_CROP_COUNTER
+    crop_path = output_dir / f"crop_{crop_index}.jpg"
+    if not cv2.imwrite(str(crop_path), crop):
+        raise OSError(f"No se pudo guardar el recorte del video: {crop_path}")
+    _VIDEO_CROP_COUNTER += 1
+
+
 # ===========================================================================
 # LÓGICA DE PROCESAMIENTO (Compartida entre imagen y video)
 # ===========================================================================
@@ -159,6 +177,7 @@ def process_and_decode(
     decoder,
     ocr_fallback,
     tile_size=1024,
+    save_video_crops=False,
 ):
     """
     Recibe una imagen, corre YOLO, recorta y decodifica/OCR.
@@ -220,9 +239,14 @@ def process_and_decode(
         exp_y2 = min(h_orig, int(y2) + margin_y)
 
         crop_hires = img[exp_y1:exp_y2, exp_x1:exp_x2]
-        cv2.imwrite(f"{OUTPUT_DIR}/crop_{i+29}.jpg", crop_hires)
+        color = decoder.detectar_color_codigo(crop_hires)
+        if color in {"blanco", "Azul"}:
+            if save_video_crops:
+                _save_video_crop(crop_hires)
+            else:
+                cv2.imwrite(f"{OUTPUT_DIR}/crop_{i+29}.jpg", crop_hires)
         decoded_text, decoder_name, ocr_skipped = _decode_crop_race(
-            crop_hires, decoder, ocr_fallback, i
+            crop_hires, decoder, ocr_fallback, i, color
         )
 
         if decoded_text:
@@ -337,6 +361,7 @@ def main_video():
                     detector,
                     decoder,
                     ocr_fallback,
+                    save_video_crops=True,
                 )
                 last_decoded = decoded
             composite = draw_decoded(frame, last_decoded)
