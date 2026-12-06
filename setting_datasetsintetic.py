@@ -11,7 +11,7 @@ import yaml
 
 # ==================== CONFIGURACIÓN ====================
 SYNTHETIC_DIR = "dataset_sintetico"
-ROBOFLOW_DIR  = "C:/Users/marce/Downloads/barcode-ocr.v4i.yolov8"  # <-- CAMBIA
+ROBOFLOW_DIR  = "C:/Users/marce/Downloads/barcode-ocr.v5i.yolov8"  # <-- CAMBIA
 MAX_SYNTHETIC_PER_REAL = 3.0
 CONFIRMAR_SI_HAY_SIN_MATCH = True   # pide confirmación si hay clases sin mapear
 # =======================================================
@@ -106,13 +106,22 @@ def copiar_y_mapear(split_origen, split_destino, mapeo, prefix, nombres_archivos
                             if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
 
     count = 0
+    overwritten_count = 0
     for img_name in nombres_archivos:
-        shutil.copy(os.path.join(src_img, img_name),
-                    os.path.join(dst_img, prefix + img_name))
+        dst_img_name = img_name
+        dst_img_path = os.path.join(dst_img, dst_img_name)
+        if os.path.exists(dst_img_path):
+            overwritten_count += 1
+        else:
+            dst_img_name = prefix + img_name
+            dst_img_path = os.path.join(dst_img, dst_img_name)
+
+        shutil.copy(os.path.join(src_img, img_name), dst_img_path)
 
         lbl_name = img_name.rsplit('.', 1)[0] + '.txt'
         src_lbl_path = os.path.join(src_lbl, lbl_name)
-        dst_lbl_path = os.path.join(dst_lbl, prefix + lbl_name)
+        dst_lbl_name = dst_img_name.rsplit('.', 1)[0] + '.txt'
+        dst_lbl_path = os.path.join(dst_lbl, dst_lbl_name)
 
         if os.path.exists(src_lbl_path):
             with open(src_lbl_path, 'r', encoding='utf-8') as f_in, \
@@ -123,9 +132,14 @@ def copiar_y_mapear(split_origen, split_destino, mapeo, prefix, nombres_archivos
                         c = int(partes[0])
                         if c in mapeo:
                             f_out.write(f"{mapeo[c]} " + " ".join(partes[1:]) + "\n")
+        elif os.path.exists(dst_lbl_path):
+            os.remove(dst_lbl_path)
         count += 1
 
-    print(f"  {count} imágenes '{split_origen}' -> '{split_destino}' (prefix '{prefix}')")
+    print(
+        f"  {count} imágenes '{split_origen}' -> '{split_destino}'; "
+        f"{overwritten_count} sobrescritas por nombre."
+    )
     return count
 
 
