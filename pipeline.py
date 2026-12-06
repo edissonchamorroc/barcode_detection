@@ -242,7 +242,7 @@ def process_and_decode(
         color = decoder.detectar_color_codigo(crop_hires)
         if color in {"blanco", "Azul"}:
             if save_video_crops:
-                _save_video_crop(crop_hires)
+               _save_video_crop(crop_hires)
             else:
                 cv2.imwrite(f"{OUTPUT_DIR}/crop_{i+29}.jpg", crop_hires)
         decoded_text, decoder_name, ocr_skipped = _decode_crop_race(
@@ -361,7 +361,7 @@ def main_video():
                     detector,
                     decoder,
                     ocr_fallback,
-                    save_video_crops=True,
+                    save_video_crops=False,
                 )
                 last_decoded = decoded
             composite = draw_decoded(frame, last_decoded)

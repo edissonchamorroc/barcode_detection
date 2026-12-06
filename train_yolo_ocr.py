@@ -7,7 +7,7 @@ from ultralytics import YOLO
 # 1. CONFIGURACIÓN DE RUTAS
 # ============================================================================
 PROJECT_ROOT = Path(__file__).resolve().parent
-BASE_DATASET_PATH = PROJECT_ROOT / 'dataset_sintentico'
+BASE_DATASET_PATH = PROJECT_ROOT / 'dataset_ocr'
 PROJECT_SAVE_PATH = str(PROJECT_ROOT / 'runs/detect/char_detector')
 
 # ============================================================================
