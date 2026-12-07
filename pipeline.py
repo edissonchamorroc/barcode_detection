@@ -22,7 +22,7 @@ VIDEO_PATH = "test/80cm.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
 PROCESS_EVERY_N_FRAMES = 15
 MIN_DECODED_LENGTH = 7
-CROP_INDEX_OFFSET = 0  # Cambiar al siguiente índice libre para otra reproducción.
+CROP_INDEX_OFFSET = 297  # Cambiar al siguiente índice libre para otra reproducción.
 LOGGER = logging.getLogger(__name__)
 
 _VIDEO_CROP_COUNTER = 0
@@ -184,10 +184,10 @@ def process_and_decode(
     Recibe una imagen, corre YOLO, recorta y decodifica/OCR.
     """
     pipeline_start = time.perf_counter()
-    PROCESSED_FRAMES_DIR.mkdir(parents=True, exist_ok=True)
-    frame_path = PROCESSED_FRAMES_DIR / f"frame_{time.time_ns()}.jpg"
-    if not cv2.imwrite(str(frame_path), img):
-        raise OSError(f"No se pudo guardar el frame procesado: {frame_path}")
+    #PROCESSED_FRAMES_DIR.mkdir(parents=True, exist_ok=True)
+    #frame_path = PROCESSED_FRAMES_DIR / f"frame_{time.time_ns()}.jpg"
+    #if not cv2.imwrite(str(frame_path), img):
+    #    raise OSError(f"No se pudo guardar el frame procesado: {frame_path}")
 
     h_orig, w_orig = img.shape[:2]
 
