@@ -3,7 +3,7 @@ import cv2
 from pathlib import Path
 
 # --- CONFIGURACIÓN ---
-INPUT_IMAGES_DIR = Path("dataset/images") # Tus fotos 4K
+INPUT_IMAGES_DIR = Path("dataset/images") # Tus fotos
 INPUT_LABELS_DIR = Path("dataset/labels") # Tus .txt
 OUTPUT_DIR = Path("dataset_640")         # Carpeta nueva resultante
 TILE_SIZE = 640

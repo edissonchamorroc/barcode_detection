@@ -46,7 +46,7 @@ class Config:
     momentum: float = 0.937
     weight_decay: float = 0.0005
     warmup_epochs_base: float = 3.0
-    patience_base: int = 50
+    patience_base: int = 30
 
     # --- Augmentation (Aumento de datos) ---
     hsv_h: float = 0.015

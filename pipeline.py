@@ -11,13 +11,14 @@ import numpy as np
 import torch
 
 # --- Configuración ---
-IMAGE_PATH = "test/Foto50cm.png"
+IMAGE_PATH = "test/90cm8k.jpg"
 YOLO_WEIGHTS = "runs/yolo_barcode/best.pt"
 CHAR_YOLO_WEIGHTS = "runs/char_detector/best.pt"
 OUTPUT_DIR = "test_cascade_out"
+PROCESSED_FRAMES_DIR = Path(OUTPUT_DIR) / "processed_frames"
 DEVICE = "cpu"  # Usamos CPU por ahora
 PROCESS_VIDEO = True
-VIDEO_PATH = "test/Video50cmframes.mp4"
+VIDEO_PATH = "test/80cm.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
 PROCESS_EVERY_N_FRAMES = 15
 MIN_DECODED_LENGTH = 7
@@ -183,6 +184,11 @@ def process_and_decode(
     Recibe una imagen, corre YOLO, recorta y decodifica/OCR.
     """
     pipeline_start = time.perf_counter()
+    PROCESSED_FRAMES_DIR.mkdir(parents=True, exist_ok=True)
+    frame_path = PROCESSED_FRAMES_DIR / f"frame_{time.time_ns()}.jpg"
+    if not cv2.imwrite(str(frame_path), img):
+        raise OSError(f"No se pudo guardar el frame procesado: {frame_path}")
+
     h_orig, w_orig = img.shape[:2]
 
     # Reducir la imagen 4K para que YOLO para acelerar el proceso
@@ -192,7 +198,7 @@ def process_and_decode(
         scale = MAX_DIM / max(h_orig, w_orig)
         new_w, new_h = int(w_orig * scale), int(h_orig * scale)
         img_proc = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-        print(f"📸 Imagen reducida de {w_orig}x{h_orig} a {new_w}x{new_h} para YOLO.")
+        #print(f"📸 Imagen reducida de {w_orig}x{h_orig} a {new_w}x{new_h} para YOLO.")
     else:
         img_proc = img
 
@@ -229,22 +235,20 @@ def process_and_decode(
         x2 = r["box"][2] / scale
         y2 = r["box"][3] / scale
         
-        # Margen del 10%
+        # Margen cero
         margin_x = int((x2 - x1) * 0.0)
         margin_y = int((y2 - y1) * 0.0)
         
-        exp_x1 = max(0, int(x1) - margin_x)
-        exp_y1 = max(0, int(y1) - margin_y)
-        exp_x2 = min(w_orig, int(x2) + margin_x)
-        exp_y2 = min(h_orig, int(y2) + margin_y)
+        exp_x1 = max(0, int(x1))
+        exp_y1 = max(0, int(y1))
+        exp_x2 = min(w_orig, int(x2))
+        exp_y2 = min(h_orig, int(y2))
 
         crop_hires = img[exp_y1:exp_y2, exp_x1:exp_x2]
         color = decoder.detectar_color_codigo(crop_hires)
         if color in {"blanco", "Azul"}:
             if save_video_crops:
                _save_video_crop(crop_hires)
-            else:
-                cv2.imwrite(f"{OUTPUT_DIR}/crop_{i+29}.jpg", crop_hires)
         decoded_text, decoder_name, ocr_skipped = _decode_crop_race(
             crop_hires, decoder, ocr_fallback, i, color
         )
@@ -264,7 +268,7 @@ def process_and_decode(
 
     _sync_device()
     print(f"Tiempo decodificación/OCR: {time.perf_counter() - stage2_start:.2f} s")
-    print(f"Decodificados exitosamente: {n_ok}/{len(decoded)}")
+    #print(f"Decodificados exitosamente: {n_ok}/{len(decoded)}")
     
     elapsed = time.perf_counter() - pipeline_start
     print(f"Tiempo TOTAL del frame: {elapsed:.2f} s\n")
@@ -353,7 +357,6 @@ def main_video():
                 break
 
             frame_number = frame_count + 1
-            print(f"\n--- Fotograma {frame_number} ---")
 
             if (frame_number - 1) % PROCESS_EVERY_N_FRAMES == 0:
                 _, decoded, _ = process_and_decode(
