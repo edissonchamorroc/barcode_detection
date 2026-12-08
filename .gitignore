@@ -25,6 +25,5 @@ htmlcov/
 
 #videos o imagenes de prueba
 frames/
-dataset_*
 test/
 
