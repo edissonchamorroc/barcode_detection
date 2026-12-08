@@ -14,10 +14,16 @@ import torch
 IMAGE_PATH = "test/90cm8k.jpg"
 YOLO_WEIGHTS = "runs/yolo_barcode/best.pt"
 CHAR_YOLO_WEIGHTS = "runs/char_detector/best.pt"
+FSRCNN_WEIGHTS_PATH = (
+    Path(__file__).resolve().parent
+    / "models"
+    / "super_resolution"
+    / "FSRCNN_x2.pb"
+)
 OUTPUT_DIR = "test_cascade_out"
 PROCESSED_FRAMES_DIR = Path(OUTPUT_DIR) / "processed_frames"
 DEVICE = "cpu"  # Usamos CPU por ahora
-PROCESS_VIDEO = True
+PROCESS_VIDEO = False
 VIDEO_PATH = "test/80cm.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
 PROCESS_EVERY_N_FRAMES = 15
@@ -117,19 +123,60 @@ def _is_valid_decoded_text(text):
     return len(normalized_text) >= MIN_DECODED_LENGTH
 
 
-def _decode_crop_race(crop, decoder, ocr_fallback, index, color):
+class FsrcnnCropSuperResolver:
+    def __init__(self, model_path):
+        if not hasattr(cv2, "dnn_superres"):
+            raise RuntimeError(
+                "OpenCV DNN Super Resolution no está disponible; "
+                "se requiere opencv-contrib-python."
+            )
+        if not model_path.is_file():
+            raise FileNotFoundError(
+                f"No se encontró el modelo FSRCNN: {model_path}"
+            )
+
+        self.model = cv2.dnn_superres.DnnSuperResImpl_create()
+        self.model.readModel(str(model_path))
+        self.model.setModel("fsrcnn", 2)
+
+    def upscale_x2(self, crop):
+        if crop is None or crop.size == 0:
+            raise ValueError("No se puede superresolver un crop vacío.")
+
+        return self.model.upsample(np.ascontiguousarray(crop))
+
+
+def _decode_crop_race(
+    crop,
+    decoder,
+    ocr_fallback,
+    super_resolver,
+    index,
+    color,
+    save_video_crops=False,
+):
+    crop_superresolved = super_resolver.upscale_x2(crop)
+
     if color == "Verde":
-        decoder_future = _DECODER_EXECUTOR.submit(decoder.decode, crop, i=index)
+        decoder_future = _DECODER_EXECUTOR.submit(
+            decoder.decode, crop_superresolved, i=index
+        )
         hits, _ = decoder_future.result()
         for hit in hits:
             if _is_valid_decoded_text(hit["data"]):
                 return hit["data"], "decoder", True
         return None, None, True
 
-    futures = {
-        _DECODER_EXECUTOR.submit(decoder.decode, crop, i=index): "decoder",
-        _OCR_EXECUTOR.submit(ocr_fallback.process_barcode_region, image=crop): "YOLO-OCR",
-    }
+    decoder_future = _DECODER_EXECUTOR.submit(
+        decoder.decode, crop_superresolved, i=index
+    )
+    if save_video_crops:
+        _save_video_crop(crop_superresolved)
+    ocr_future = _OCR_EXECUTOR.submit(
+        ocr_fallback.process_barcode_region,
+        image=crop_superresolved,
+    )
+    futures = {decoder_future: "decoder", ocr_future: "YOLO-OCR"}
 
     try:
         while futures:
@@ -177,6 +224,7 @@ def process_and_decode(
     detector,
     decoder,
     ocr_fallback,
+    super_resolver,
     tile_size=1024,
     save_video_crops=False,
 ):
@@ -246,11 +294,14 @@ def process_and_decode(
 
         crop_hires = img[exp_y1:exp_y2, exp_x1:exp_x2]
         color = decoder.detectar_color_codigo(crop_hires)
-        if color in {"blanco", "Azul"}:
-            if save_video_crops:
-               _save_video_crop(crop_hires)
         decoded_text, decoder_name, ocr_skipped = _decode_crop_race(
-            crop_hires, decoder, ocr_fallback, i, color
+            crop_hires,
+            decoder,
+            ocr_fallback,
+            super_resolver,
+            i,
+            color,
+            save_video_crops,
         )
 
         if decoded_text:
@@ -305,6 +356,9 @@ def main_image():
     print("\n[3/3] Cargando OCR (Fallback)")
     ocr_fallback = SwinCharOCRDecoder(char_yolo_path=CHAR_YOLO_WEIGHTS, use_gpu=False)
 
+    print("\n[4/4] Cargando superresolución FSRCNN x2 para los crops OCR")
+    super_resolver = FsrcnnCropSuperResolver(FSRCNN_WEIGHTS_PATH)
+
     # 2. Warmup (Calentamiento)
     print("\nCalentando modelos (ignorar el tiempo de este paso)...")
     dummy_img = np.zeros((640, 640, 3), dtype=np.uint8)
@@ -316,7 +370,9 @@ def main_image():
     print("EJECUTANDO PIPELINE")
     print("=" * 60)
     
-    detections, decoded, n_ok = process_and_decode(img, detector, decoder, ocr_fallback)
+    detections, decoded, n_ok = process_and_decode(
+        img, detector, decoder, ocr_fallback, super_resolver
+    )
 
     # 4. Guardar imágenes finales
     final_img = draw_decoded(img, decoded)
@@ -344,6 +400,7 @@ def main_video():
     detector = YOLOv8BarcodeDetector(YOLO_WEIGHTS, device=DEVICE)
     decoder = BarcodeDecoder(min_crop_size=200, upscale_factor=3.0, quiet_zone_ratio=0.30)
     ocr_fallback = SwinCharOCRDecoder(char_yolo_path=CHAR_YOLO_WEIGHTS, use_gpu=False)
+    super_resolver = FsrcnnCropSuperResolver(FSRCNN_WEIGHTS_PATH)
 
     window_name = "Pipeline en vivo (q para salir)"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
@@ -364,6 +421,7 @@ def main_video():
                     detector,
                     decoder,
                     ocr_fallback,
+                    super_resolver,
                     save_video_crops=False,
                 )
                 last_decoded = decoded
