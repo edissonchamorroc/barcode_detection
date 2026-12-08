@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 16
+names: ['0', '1', '2', '3', '4', '5', '6', '8', '9', 'A', 'C', 'D', 'K', 'N', 'P', 'S']
+
+roboflow:
+  workspace: john-edisson-chamorro-coral
+  project: barcode-ocr
+  version: 7
+  license: Private
+  url: https://app.roboflow.com/john-edisson-chamorro-coral/barcode-ocr/7
