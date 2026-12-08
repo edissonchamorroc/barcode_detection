@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from datetime import datetime
 import shutil
 import time
 import logging
@@ -11,7 +12,7 @@ import numpy as np
 import torch
 
 # --- Configuración ---
-IMAGE_PATH = "test/90cm8k.jpg"
+IMAGE_PATH = "test/Foto75cm.png"
 YOLO_WEIGHTS = "runs/yolo_barcode/best.pt"
 CHAR_YOLO_WEIGHTS = "runs/char_detector/best.pt"
 FSRCNN_WEIGHTS_PATH = (
@@ -23,14 +24,12 @@ FSRCNN_WEIGHTS_PATH = (
 OUTPUT_DIR = "test_cascade_out"
 PROCESSED_FRAMES_DIR = Path(OUTPUT_DIR) / "processed_frames"
 DEVICE = "cpu"  # Usamos CPU por ahora
-PROCESS_VIDEO = False
-VIDEO_PATH = "test/80cm.mp4"
+PROCESS_VIDEO = True
+VIDEO_PATH = "test/90cm.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
 PROCESS_EVERY_N_FRAMES = 15
 MIN_DECODED_LENGTH = 7
-CROP_INDEX_OFFSET = 297  # Cambiar al siguiente índice libre para otra reproducción.
 LOGGER = logging.getLogger(__name__)
-
 _VIDEO_CROP_COUNTER = 0
 _DECODER_EXECUTOR = ThreadPoolExecutor(max_workers=1)
 _OCR_EXECUTOR = ThreadPoolExecutor(max_workers=1)
@@ -209,8 +208,12 @@ def _save_video_crop(crop):
 
     output_dir = Path(OUTPUT_DIR)
     output_dir.mkdir(parents=True, exist_ok=True)
-    crop_index = CROP_INDEX_OFFSET + _VIDEO_CROP_COUNTER
-    crop_path = output_dir / f"crop_{crop_index}.jpg"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    crop_path = output_dir / f"crop_{timestamp}_{_VIDEO_CROP_COUNTER:06d}.jpg"
+    while crop_path.exists():
+        _VIDEO_CROP_COUNTER += 1
+        crop_path = output_dir / f"crop_{timestamp}_{_VIDEO_CROP_COUNTER:06d}.jpg"
+
     if not cv2.imwrite(str(crop_path), crop):
         raise OSError(f"No se pudo guardar el recorte del video: {crop_path}")
     _VIDEO_CROP_COUNTER += 1
@@ -422,7 +425,7 @@ def main_video():
                     decoder,
                     ocr_fallback,
                     super_resolver,
-                    save_video_crops=False,
+                    save_video_crops=True,
                 )
                 last_decoded = decoded
             composite = draw_decoded(frame, last_decoded)
