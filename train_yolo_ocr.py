@@ -122,7 +122,7 @@ def main():
         
         name='char_detector_combinado_v1',
         project=PROJECT_SAVE_PATH,
-        patience=20,
+        patience=30,
         
         # --- MAGIA PARA TEXTO ---
         mosaic=0.0,        # Desactivado: no cortar letras
