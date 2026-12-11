@@ -8,24 +8,6 @@ from pathlib import Path
 OUTPUT_DIR = "test_cascade_out"
 
 
-def _normalize_common_barcode_prefix(text):
-    upper_text = text.upper()
-    markers = (
-        ("CK", "CDPACK"),
-        ("AN", "CDSCAN"),
-    )
-    matches = [
-        (upper_text.find(marker), marker, prefix)
-        for marker, prefix in markers
-        if upper_text.find(marker) >= 0
-    ]
-    if not matches:
-        return text
-
-    marker_index, marker, prefix = min(matches, key=lambda match: match[0])
-    return prefix + text[marker_index + len(marker):]
-
-
 class SwinCharOCRDecoder:
     def __init__(self, char_yolo_path, use_gpu=True):
         self.char_yolo = YOLO(char_yolo_path)
@@ -125,11 +107,10 @@ class SwinCharOCRDecoder:
 
         decoded_chars = [box[5] for box in sorted_boxes]
         full_text = "".join(decoded_chars)
-        normalized_text = _normalize_common_barcode_prefix(full_text)
 
         return {
-            "texto": normalized_text,
-            "num_caracteres": len(normalized_text)
+            "texto": full_text,
+            "num_caracteres": len(full_text)
         }
 
     
