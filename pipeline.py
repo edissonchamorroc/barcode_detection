@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 # --- Configuración ---
-IMAGE_PATH = "test/Foto75cm.png"
+IMAGE_PATH = "test/75cm2.jpg"
 YOLO_WEIGHTS = "runs/yolo_barcode/best.pt"
 CHAR_YOLO_WEIGHTS = "runs/char_detector/best.pt"
 FSRCNN_WEIGHTS_PATH = (
@@ -25,7 +25,7 @@ OUTPUT_DIR = "test_cascade_out"
 PROCESSED_FRAMES_DIR = Path(OUTPUT_DIR) / "processed_frames"
 DEVICE = "cpu"  # Usamos CPU por ahora
 PROCESS_VIDEO = True
-VIDEO_PATH = "test/90cm.mp4"
+VIDEO_PATH = "test/75cmt.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
 PROCESS_EVERY_N_FRAMES = 15
 MIN_DECODED_LENGTH = 7
@@ -374,7 +374,7 @@ def main_image():
     print("=" * 60)
     
     detections, decoded, n_ok = process_and_decode(
-        img, detector, decoder, ocr_fallback, super_resolver
+        img, detector, decoder, ocr_fallback, super_resolver, save_video_crops=True
     )
 
     # 4. Guardar imágenes finales
@@ -407,7 +407,7 @@ def main_video():
 
     window_name = "Pipeline en vivo (q para salir)"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(window_name, 570, 600)
+    cv2.resizeWindow(window_name, 670, 700)
     last_decoded = []
 
     try:
