@@ -26,10 +26,10 @@ class SwinCharOCRDecoder:
     def _sort_boxes_left_to_right(self, boxes):
         return sorted(boxes, key=lambda b: (b[0] + b[2]) / 2.0)
     
-    def _deduplicate_char_boxes(self, boxes, iou_threshold=0.95):
+    def _deduplicate_char_boxes(self, boxes, iou_threshold=0.5):
         """
         Elimina cajas duplicadas basándose en un umbral de IoU alto.
-        'boxes' es una lista de tuplas (x1, y1, x2, y2, conf).
+        'boxes' es una lista de tuplas (x1, y1, x2, y2, conf, class_letter).
         """
         if not boxes:
             return []
@@ -100,7 +100,7 @@ class SwinCharOCRDecoder:
             )
 
         # Elimina cajas duplicadas
-        char_boxes = self._deduplicate_char_boxes(char_boxes, iou_threshold=0.95)
+        char_boxes = self._deduplicate_char_boxes(char_boxes)
 
         # Organiza las cajas de izquierda a derecha
         sorted_boxes = self._sort_boxes_left_to_right(char_boxes)
