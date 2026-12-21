@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 # --- Configuración ---
-IMAGE_PATH = "test/75cm2.jpg"
+IMAGE_PATH = "test/75cm1.jpg"
 YOLO_WEIGHTS = "runs/yolo_barcode/best.pt"
 CHAR_YOLO_WEIGHTS = "runs/char_detector/best.pt"
 FSRCNN_WEIGHTS_PATH = (
@@ -25,7 +25,8 @@ OUTPUT_DIR = "test_cascade_out"
 PROCESSED_FRAMES_DIR = Path(OUTPUT_DIR) / "processed_frames"
 DEVICE = "cpu"  # Usamos CPU por ahora
 PROCESS_VIDEO = True
-VIDEO_PATH = "test/75cmt.mp4"
+SAVE_VIDEO_CROPS = False
+VIDEO_PATH = "test/60.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
 PROCESS_EVERY_N_FRAMES = 15
 MIN_DECODED_LENGTH = 7
@@ -122,6 +123,119 @@ def _is_valid_decoded_text(text):
     return len(normalized_text) >= MIN_DECODED_LENGTH
 
 
+class TextStabilizer:
+    """Mantiene el resultado más consistente para cada código entre frames."""
+
+    def __init__(self, max_history=7, max_age=3):
+        self.tracks = []
+        self.max_history = max_history
+        self.max_age = max_age
+
+    @staticmethod
+    def _box_iou(box_a, box_b):
+        ax1, ay1, ax2, ay2 = box_a
+        bx1, by1, bx2, by2 = box_b
+        xx1 = max(ax1, bx1)
+        yy1 = max(ay1, by1)
+        xx2 = min(ax2, bx2)
+        yy2 = min(ay2, by2)
+        intersection = max(0.0, xx2 - xx1) * max(0.0, yy2 - yy1)
+        area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
+        area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
+        union = area_a + area_b - intersection
+        return intersection / union if union > 0 else 0.0
+
+    @staticmethod
+    def _levenshtein(a, b):
+        if len(a) < len(b):
+            a, b = b, a
+        previous = list(range(len(b) + 1))
+        for i, char_a in enumerate(a, start=1):
+            current = [i]
+            for j, char_b in enumerate(b, start=1):
+                current.append(
+                    min(
+                        current[-1] + 1,
+                        previous[j] + 1,
+                        previous[j - 1] + (char_a != char_b),
+                    )
+                )
+            previous = current
+        return previous[-1]
+
+    def _consensus(self, candidates):
+        unique = list(dict.fromkeys(candidates))
+        if len(unique) == 1:
+            return unique[0]
+
+        # Si una lectura difiere de otra únicamente por un carácter omitido,
+        # conservar la lectura más larga. Esto corrige casos frecuentes como
+        # "cdscan641" frente a "cdscan6941" o "cdpac13355" frente a
+        # "cdpack13355".
+        longest = max(unique, key=len)
+        if all(
+            abs(len(longest) - len(other)) <= 1
+            and self._levenshtein(longest, other) == abs(len(longest) - len(other))
+            for other in unique
+        ):
+            return longest
+
+        best_text = candidates[-1]
+        best_score = None
+        for text in unique:
+            score = sum(self._levenshtein(text, other) for other in candidates)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_text = text
+            elif score == best_score and len(text) > len(best_text):
+                best_text = text
+        return best_text
+
+    def stabilize(self, decoded_items):
+        for track in self.tracks:
+            track["age"] += 1
+
+        stable_items = []
+        for item in decoded_items:
+            box = item["source_box"]
+            text = item["decoded"]
+
+            matched_track = None
+            best_iou = 0.0
+            for track in self.tracks:
+                iou = self._box_iou(box, track["box"])
+                if iou > best_iou:
+                    best_iou = iou
+                    matched_track = track
+
+            if best_iou < 0.35:
+                matched_track = {
+                    "box": box,
+                    "history": [],
+                    "age": 0,
+                }
+                self.tracks.append(matched_track)
+            else:
+                matched_track["box"] = box
+                matched_track["age"] = 0
+
+            if text:
+                matched_track["history"].append(text)
+                matched_track["history"] = matched_track["history"][-self.max_history:]
+
+            stable_items.append({
+                "source_box": box,
+                "decoded": self._consensus(matched_track["history"])
+                if matched_track["history"] else None,
+            })
+
+        self.tracks = [
+            track for track in self.tracks
+            if track["age"] <= self.max_age
+        ]
+        return stable_items
+
+
 class FsrcnnCropSuperResolver:
     def __init__(self, model_path):
         if not hasattr(cv2, "dnn_superres"):
@@ -152,7 +266,7 @@ def _decode_crop_race(
     super_resolver,
     index,
     color,
-    save_video_crops=False,
+    save_video_crops=SAVE_VIDEO_CROPS,
 ):
     crop_superresolved = super_resolver.upscale_x2(crop)
 
@@ -229,7 +343,7 @@ def process_and_decode(
     ocr_fallback,
     super_resolver,
     tile_size=1024,
-    save_video_crops=False,
+    save_video_crops=SAVE_VIDEO_CROPS,
 ):
     """
     Recibe una imagen, corre YOLO, recorta y decodifica/OCR.
@@ -304,16 +418,12 @@ def process_and_decode(
             super_resolver,
             i,
             color,
-            save_video_crops,
+            SAVE_VIDEO_CROPS,
         )
 
         if decoded_text:
             n_ok += 1
-            print(f"✓ Código decodificado con {decoder_name}: {decoded_text!r}")
-        elif ocr_skipped:
-            print("✗ El decodificador no logró leer el código verde.")
-        else:
-            print("✗ El decodificador y YOLO-OCR no lograron leer el código.")
+            # print(f"✓ Código decodificado con {decoder_name}: {decoded_text!r}")
 
         decoded.append({
             "source_box":  [x1, y1, x2, y2],
@@ -374,7 +484,7 @@ def main_image():
     print("=" * 60)
     
     detections, decoded, n_ok = process_and_decode(
-        img, detector, decoder, ocr_fallback, super_resolver, save_video_crops=True
+        img, detector, decoder, ocr_fallback, super_resolver, save_video_crops=SAVE_VIDEO_CROPS
     )
 
     # 4. Guardar imágenes finales
@@ -409,6 +519,7 @@ def main_video():
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(window_name, 670, 700)
     last_decoded = []
+    stabilizer = TextStabilizer()
 
     try:
         while True:
@@ -425,9 +536,14 @@ def main_video():
                     decoder,
                     ocr_fallback,
                     super_resolver,
-                    save_video_crops=True,
+                    save_video_crops=SAVE_VIDEO_CROPS,
                 )
-                last_decoded = decoded
+                last_decoded = stabilizer.stabilize(decoded)
+                frame_texts = [
+                    item["decoded"] if item["decoded"] else "no decode"
+                    for item in last_decoded
+                ]
+                print(f"Frame {frame_number}: {frame_texts}")
             composite = draw_decoded(frame, last_decoded)
 
             # Ajustar tamaño para el visor
