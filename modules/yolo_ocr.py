@@ -57,6 +57,24 @@ class SwinCharOCRDecoder:
 
         return filtered_boxes
 
+    def _remove_duplicate_centers(self, boxes, center_ratio=0.35):
+        """Elimina detecciones casi idénticas que tienen centros muy cercanos."""
+        filtered = []
+        for box in sorted(boxes, key=lambda b: b[4], reverse=True):
+            duplicate = False
+            box_width = box[2] - box[0]
+            box_center = (box[0] + box[2]) / 2.0
+            for kept in filtered:
+                kept_width = kept[2] - kept[0]
+                kept_center = (kept[0] + kept[2]) / 2.0
+                center_distance = abs(box_center - kept_center)
+                if center_distance <= max(box_width, kept_width) * center_ratio:
+                    duplicate = True
+                    break
+            if not duplicate:
+                filtered.append(box)
+        return filtered
+
     def _calculate_iou(self, box_a, box_b):
         """Calcula la IoU (Intersection over Union) entre dos cajas."""
         xa = max(box_a[0], box_b[0])
@@ -91,16 +109,20 @@ class SwinCharOCRDecoder:
         )[0]
 
         char_boxes = []
+        allowed_characters = set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
         for box in char_results.boxes:
             cx1, cy1, cx2, cy2 = map(int, box.xyxy[0].tolist())
             class_id = int(box.cls[0])
-            class_letter = self.names[class_id]
+            class_letter = str(self.names[class_id]).upper()
+            if class_letter not in allowed_characters:
+                continue
             char_boxes.append(
                 (cx1, cy1, cx2, cy2, float(box.conf[0]), class_letter)
             )
 
         # Elimina cajas duplicadas
         char_boxes = self._deduplicate_char_boxes(char_boxes)
+        char_boxes = self._remove_duplicate_centers(char_boxes)
 
         # Organiza las cajas de izquierda a derecha
         sorted_boxes = self._sort_boxes_left_to_right(char_boxes)
