@@ -6,6 +6,7 @@ from datetime import datetime
 import shutil
 import time
 import logging
+import re
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import cv2
 import numpy as np
@@ -25,10 +26,10 @@ OUTPUT_DIR = "test_cascade_out"
 PROCESSED_FRAMES_DIR = Path(OUTPUT_DIR) / "processed_frames"
 DEVICE = "cpu"  # Usamos CPU por ahora
 PROCESS_VIDEO = True
-SAVE_VIDEO_CROPS = False
+SAVE_VIDEO_CROPS = True
 VIDEO_PATH = "test/60.mp4"
 VIDEO_OUTPUT_PATH = "test/Video_resultado.mp4"
-PROCESS_EVERY_N_FRAMES = 15
+PROCESS_EVERY_N_FRAMES = 20
 MIN_DECODED_LENGTH = 7
 LOGGER = logging.getLogger(__name__)
 _VIDEO_CROP_COUNTER = 0
@@ -115,12 +116,21 @@ def _report_background_failure(future, task_name):
         )
 
 
-def _is_valid_decoded_text(text):
+def _normalize_decoded_text(text):
     if not isinstance(text, str):
-        return False
+        return None
 
-    normalized_text = text.strip()
-    return len(normalized_text) >= MIN_DECODED_LENGTH
+    normalized = re.sub(r"[^A-Z0-9]", "", text.upper())
+    return normalized if normalized else None
+
+
+def _is_valid_decoded_text(text):
+    normalized_text = _normalize_decoded_text(text)
+
+    return (
+        normalized_text is not None
+        and len(normalized_text) >= MIN_DECODED_LENGTH
+    )
 
 
 class TextStabilizer:
@@ -220,7 +230,9 @@ class TextStabilizer:
                 matched_track["age"] = 0
 
             if text:
-                matched_track["history"].append(text)
+                normalized_text = _normalize_decoded_text(text)
+                if normalized_text and len(normalized_text) >= MIN_DECODED_LENGTH:
+                    matched_track["history"].append(normalized_text)
                 matched_track["history"] = matched_track["history"][-self.max_history:]
 
             stable_items.append({
@@ -276,8 +288,9 @@ def _decode_crop_race(
         )
         hits, _ = decoder_future.result()
         for hit in hits:
-            if _is_valid_decoded_text(hit["data"]):
-                return hit["data"], "decoder", True
+            normalized_text = _normalize_decoded_text(hit["data"])
+            if _is_valid_decoded_text(normalized_text):
+                return normalized_text, "decoder", True
         return None, None, True
 
     decoder_future = _DECODER_EXECUTOR.submit(
@@ -301,10 +314,13 @@ def _decode_crop_race(
                 if task_name == "decoder":
                     hits, _ = result
                     for hit in hits:
-                        if _is_valid_decoded_text(hit["data"]):
-                            return hit["data"], task_name, False
-                elif result and _is_valid_decoded_text(result["texto"]):
-                    return result["texto"], task_name, False
+                        normalized_text = _normalize_decoded_text(hit["data"])
+                        if _is_valid_decoded_text(normalized_text):
+                            return normalized_text, task_name, False
+                elif result:
+                    normalized_text = _normalize_decoded_text(result["texto"])
+                    if _is_valid_decoded_text(normalized_text):
+                        return normalized_text, task_name, False
 
         return None, None, False
     finally:
@@ -383,9 +399,9 @@ def process_and_decode(
         }
         for r in detections
     ]
-    print(f"Códigos detectados: {len(detections_original)}")
-    for i, r in enumerate(detections_original):
-        print(f"  [{i}] box={[round(v) for v in r['box']]} yolo={r['score']:.3f}")
+    #print(f"Códigos detectados: {len(detections_original)}")
+    #for i, r in enumerate(detections_original):
+    #    print(f"  [{i}] box={[round(v) for v in r['box']]} yolo={r['score']:.3f}")
 
     # 2. Decodificación y OCR
     print("\n--- Iniciando Decodificación/OCR ---")
